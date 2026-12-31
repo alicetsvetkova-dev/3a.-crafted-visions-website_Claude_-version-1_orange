@@ -8,7 +8,11 @@
    - today and all past dates render greyed out, with no session
      markers and no way to click, select or open them
    - sessions starting in less than CV_BOOKING.bookingCutoffHours
-     (default 24 h) show "Booking closed" and hide the book button
+     (48 h) show "Booking closed" and hide the reserve button
+   - only the next CV_BOOKING.daysAhead days (30) can be reserved;
+     a "Planning further ahead?" note links to WhatsApp and email
+   - the reserve button opens the free reservation form with the
+     workshop, date and language pre-filled
    - a date that reaches CV_BOOKING.maxSpots shows "Fully booked"
      with a WhatsApp waitlist link instead of the book button
    No edits needed here for schedule changes.
@@ -52,10 +56,12 @@
     var now = new Date();
     var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    var cutoffMs = (CV_BOOKING.bookingCutoffHours || 24) * 3600 * 1000;
+    var cutoffH = CV_BOOKING.bookingCutoffHours || 48;
+    var cutoffMs = cutoffH * 3600 * 1000;
+    var daysAhead = CV_BOOKING.daysAhead || 30;
 
     var maxDate = new Date(today);
-    maxDate.setMonth(maxDate.getMonth() + CV_BOOKING.monthsAhead);
+    maxDate.setDate(maxDate.getDate() + daysAhead);
 
     var view = new Date(today.getFullYear(), today.getMonth(), 1);
     var selected = null;
@@ -66,6 +72,17 @@
             String(d.getDate()).padStart(2, "0");
     }
 
+    /* Monthly rotation: does date d match one of the workshop's rules?
+       { weekday: 6, nth: [1, 3] } = 1st and 3rd Saturday of the month;
+       dayAfter: 1 = the day after that Saturday (e.g. the Sunday). */
+    function matchesRule(d, w) {
+        return (w.days || []).some(function (r) {
+            var base = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (r.dayAfter || 0));
+            if (base.getDay() !== r.weekday) { return false; }
+            return r.nth.indexOf(Math.ceil(base.getDate() / 7)) !== -1;
+        });
+    }
+
     /* Sessions scheduled on a date, regardless of bookability
        (past dates included, so they can render greyed out) */
     function sessionsOn(d) {
@@ -74,7 +91,7 @@
         return CV_BOOKING.workshops.filter(function (w) {
             if (w.except && w.except.indexOf(key) !== -1) { return false; }
             if (w.extra && w.extra.indexOf(key) !== -1) { return true; }
-            return w.weekdays.indexOf(d.getDay()) !== -1;
+            return matchesRule(d, w);
         }).sort(function (a, b) {
             /* Guided Medina Tour is a tour, not a workshop — always list it last */
             var aM = a.id === "medina-tour", bM = b.id === "medina-tour";
@@ -87,6 +104,18 @@
     function timesFor(d, w) {
         var o = w.extraTimes && w.extraTimes[iso(d)];
         return { start: (o && o.start) || w.start, end: (o && o.end) || w.end };
+    }
+
+    /* Free reservation form, pre-filled with workshop, date and language
+       (Microsoft Forms expects each value in double quotes) */
+    function formLink(w, dateKey) {
+        var f = CV_BOOKING.formFields;
+        function q(v) { return encodeURIComponent('"' + v + '"'); }
+        return CV_BOOKING.formUrl +
+            "&" + f.workshop + "=" + q(w.name) +
+            "&" + f.date + "=" + q(dateKey) +
+            "&" + f.language + "=" + q(FR ? "Français" : "English") +
+            (FR ? "&lang=fr-FR" : "");
     }
 
     /* Exact start moment of a session on a given date */
@@ -171,6 +200,19 @@
             return "<span><i class=\"" + w.colorClass + "\"></i>" + wName(w) + "</span>";
         }).join("") + "</div>";
 
+        /* Planning further ahead? Dates beyond the reservation window */
+        var waAhead = encodeURIComponent(FR
+            ? "Bonjour Crafted Visions\u00a0! Je prépare un séjour à Tunis et j'aimerais participer à un atelier. Mes dates\u00a0: "
+            : "Hi Crafted Visions! I'm planning a trip to Tunis and would love to join a workshop. My dates: ");
+        var subjAhead = encodeURIComponent(FR ? "Atelier\u00a0: demande de date" : "Workshop: date request");
+        html += '<div class="day-panel__ask">' + (FR
+            ? ('<strong>Vous prévoyez plus loin&nbsp;?</strong> Les réservations ouvrent ' + daysAhead + '&nbsp;jours avant chaque date. ' +
+                '<a href="https://wa.me/' + CV_BOOKING.whatsapp + '?text=' + waAhead + '" target="_blank" rel="noopener">Écrivez-nous sur WhatsApp</a> ou ' +
+                '<a href="mailto:' + CV_BOOKING.email + '?subject=' + subjAhead + '">par e-mail</a> et nous trouverons une date avec vous.')
+            : ('<strong>Planning further ahead?</strong> Reservations open ' + daysAhead + '&nbsp;days before each date. ' +
+                '<a href="https://wa.me/' + CV_BOOKING.whatsapp + '?text=' + waAhead + '" target="_blank" rel="noopener">Message us on WhatsApp</a> or ' +
+                '<a href="mailto:' + CV_BOOKING.email + '?subject=' + subjAhead + '">email us</a> and we&rsquo;ll find a date for you.')) + '</div>';
+
         root.innerHTML = html;
 
         root.querySelectorAll("[data-nav]").forEach(function (btn) {
@@ -196,13 +238,13 @@
         if (!selected) {
             panel.innerHTML = FR
                 ? ('<p class="day-panel__date">Choisissez une date</p>' +
-                    '<p class="day-panel__hint">Les dates signalées par un point ont des ateliers disponibles. Les réservations sont ouvertes jusqu&rsquo;à ' +
-                    CV_BOOKING.monthsAhead + " mois à l&rsquo;avance.</p>" +
-                    '<div class="day-panel__empty">Sélectionnez un jour mis en évidence dans le calendrier pour voir les sessions, les détails et le paiement sécurisé.</div>')
+                    '<p class="day-panel__hint">Les dates signalées par un point ont des ateliers disponibles. Les réservations ouvrent ' +
+                    daysAhead + " jours à l&rsquo;avance.</p>" +
+                    '<div class="day-panel__empty">Sélectionnez un jour mis en évidence dans le calendrier pour voir les sessions, les détails et la réservation gratuite.</div>')
                 : ('<p class="day-panel__date">Choose a date</p>' +
-                    '<p class="day-panel__hint">Dates with a marker have workshops available. Bookings open up to ' +
-                    CV_BOOKING.monthsAhead + " months ahead.</p>" +
-                    '<div class="day-panel__empty">Select a highlighted day in the calendar to see the sessions, details and secure checkout.</div>');
+                    '<p class="day-panel__hint">Dates with a marker have workshops available. Reservations open ' +
+                    daysAhead + " days ahead.</p>" +
+                    '<div class="day-panel__empty">Select a highlighted day in the calendar to see the sessions, details and free reservation.</div>');
             return;
         }
         var sess = sessionsOn(selected);
@@ -220,7 +262,7 @@
             html += '<div class="day-panel__empty">' + (FR ? "Aucune session à cette date." : "No sessions on this date.") + "</div>";
         } else {
             var maxSpots = CV_BOOKING.maxSpots || 6;
-            var minSpots = CV_BOOKING.minSpots || 2;
+            var minSpots = CV_BOOKING.minSpots || 3;
             var dateKey = iso(selected);
             sess.forEach(function (w, i) {
                 var booked = (w.booked && w.booked[dateKey]) || 0;
@@ -241,7 +283,9 @@
                         ? (booked + " place" + (booked > 1 ? "s" : "") + " réservée" + (booked > 1 ? "s" : "") + " sur " + maxSpots + " · " + left + " restante" + (left > 1 ? "s" : ""))
                         : (booked + " of " + maxSpots + " spots booked · " + left + " left");
                 } else {
-                    spotsLabel = FR ? (maxSpots + " places disponibles") : (maxSpots + " spots open");
+                    spotsLabel = FR
+                        ? ("Groupes de " + minSpots + " à " + maxSpots + " personnes")
+                        : ("Groups of " + minSpots + " to " + maxSpots + " people");
                 }
                 html += '<article class="sess' + (isFull || isClosed ? " sess--full" : "") + (sess.length === 1 || i === 0 ? " open" : "") + '">';
                 html += '<button type="button" class="sess__top" aria-expanded="true">';
@@ -267,16 +311,16 @@
                         ? ("Bonjour Crafted Visions\u00a0! Reste-t-il une place de dernière minute pour «\u00a0" + wName(w) + "\u00a0» le " + dateLabel + "\u00a0?")
                         : ("Hi Crafted Visions! Is there any last-minute spot for " + wName(w) + " on " + dateLabel + "?"));
                     html += '<div class="sess__full-note">' + (FR
-                        ? ('Réservations closes. La réservation en ligne ferme ' + (CV_BOOKING.bookingCutoffHours || 24) + '&nbsp;heures avant une session. ' +
+                        ? ('Réservations closes. La réservation en ligne ferme ' + cutoffH + '&nbsp;heures avant une session. ' +
                             '<a href="https://wa.me/' + CV_BOOKING.whatsapp + '?text=' + waLate + '" target="_blank" rel="noopener">Écrivez-nous sur WhatsApp</a> pour les disponibilités de dernière minute.')
-                        : ('Booking closed. Online booking closes ' + (CV_BOOKING.bookingCutoffHours || 24) + '&nbsp;hours before a session. ' +
+                        : ('Booking closed. Online booking closes ' + cutoffH + '&nbsp;hours before a session. ' +
                             '<a href="https://wa.me/' + CV_BOOKING.whatsapp + '?text=' + waLate + '" target="_blank" rel="noopener">Message us on WhatsApp</a> for last-minute availability.')) + '</div>';
                 } else {
-                    html += '<a class="btn sess__book" target="_blank" rel="noopener" href="' + (w.stripeUrl || CV_BOOKING.stripeUrl) + '">' +
-                        (FR ? "Réserver " : "Book ") + wName(w) + " · " + w.price + "</a>";
+                    html += '<a class="btn sess__book" target="_blank" rel="noopener" href="' + formLink(w, dateKey) + '">' +
+                        (FR ? "Réserver ma place · rien à payer maintenant" : "Reserve my spot · no payment now") + "</a>";
                     html += '<p class="sess__note">' + (FR
-                        ? ("Paiement sécurisé via Stripe&nbsp;: sélectionnez votre atelier et votre date (" + dateLabel + ") à l&rsquo;étape suivante. Confirmation sous 24&nbsp;h. Une session a lieu à partir de " + minSpots + " participants. Les prix incluent toutes les taxes applicables. En réservant, vous acceptez nos <a class=\"text-link\" href=\"terms.html\">conditions et modalités de réservation</a>.")
-                        : ("Secure Stripe checkout: select your workshop and date (" + dateLabel + ") in the next step. Confirmation within 24&nbsp;h. A session takes place with a minimum of " + minSpots + " participants. Prices include all applicable taxes. By booking, you accept our <a class=\"text-link\" href=\"terms.html\">Terms &amp; Booking Conditions</a>.")) + "</p>";
+                        ? ("Réservation gratuite&nbsp;: vous ne payez qu&rsquo;une fois le groupe confirmé. Une session a lieu à partir de " + minSpots + " participants. Dès que la " + minSpots + "<sup>e</sup> personne réserve, nous envoyons à chacun un lien de paiement Stripe sécurisé, à régler sous 24&nbsp;heures. Les réservations ferment " + cutoffH + "&nbsp;heures avant le début. Les prix incluent toutes les taxes applicables. En réservant, vous acceptez nos <a class=\"text-link\" href=\"terms.html\">conditions et modalités de réservation</a>.")
+                        : ("Free reservation: you only pay once the group is confirmed. A session goes ahead with a minimum of " + minSpots + " participants. As soon as the " + minSpots + "rd person reserves, we email everyone a secure Stripe payment link, to be paid within 24&nbsp;hours. Reservations close " + cutoffH + "&nbsp;hours before the start. Prices include all applicable taxes. By reserving, you accept our <a class=\"text-link\" href=\"terms.html\">Terms &amp; Booking Conditions</a>.")) + "</p>";
                 }
                 html += "</div></article>";
             });
