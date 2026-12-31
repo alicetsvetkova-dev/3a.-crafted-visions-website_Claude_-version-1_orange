@@ -17,8 +17,9 @@
    To cancel a single date, add it to "except" as "YYYY-MM-DD".
    To add a one-off extra date, add it to "extra" as "YYYY-MM-DD".
 
-   FULL SESSIONS: when a date is full, record the number of
-   people in the workshop's "booked" map, e.g.
+   RESERVATION STATUS: filled in automatically from
+   data/session-status.json (updated by the booking automation).
+   The "booked" map below is only a manual override, e.g.
        booked: { "2027-01-16": 6 }
    A date that reaches maxSpots shows "Fully booked" and the
    reserve button is replaced by a WhatsApp waitlist link.

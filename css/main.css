@@ -665,6 +665,7 @@ main { padding-top: var(--nav-h); }
 .sess__note { font-size: 0.76rem; color: var(--muted); text-align: center; margin: 0.7rem 0 0; }
 .sess__spots { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
 .sess__spots--low { color: var(--clay); font-weight: 600; }
+.sess__spots--ok { color: #4f6b3a; font-weight: 600; }
 .sess__spots--full { color: var(--clay-dark); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; }
 .sess--full .sess__thumb { filter: grayscale(55%); opacity: 0.85; }
 .sess__full-note {
