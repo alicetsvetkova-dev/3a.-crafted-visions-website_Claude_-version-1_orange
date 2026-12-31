@@ -13,8 +13,13 @@
      a "Planning further ahead?" note links to WhatsApp and email
    - the reserve button opens the free reservation form with the
      workshop, date and language pre-filled
-   - a date that reaches CV_BOOKING.maxSpots shows "Fully booked"
-     with a WhatsApp waitlist link instead of the book button
+   - reservation status comes from data/session-status.json, which
+     the booking automation updates every ~15 minutes (people
+     reserved per session, listed only from 2 people up):
+     2 reserved -> "1 more person needed to confirm",
+     3-5 -> "Confirmed ✓ · N places left",
+     CV_BOOKING.maxSpots (6) -> "Fully booked" with a WhatsApp
+     waitlist link instead of the book button
    No edits needed here for schedule changes.
 
    Language: on pages with <html lang="fr"> the calendar renders in
@@ -40,6 +45,16 @@
     var DOWS = FR
         ? ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
         : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    /* Live reservation counts, keyed like the booking list's Session ID:
+       "YYYY-MM-DD Workshop" (Ebru is stored as just "Ebru") */
+    var reserved = {};
+    function sessionKey(w, dateKey) { return dateKey + " " + (w.id === "ebru" ? "Ebru" : w.name); }
+    function bookedCount(w, dateKey) {
+        var manual = (w.booked && w.booked[dateKey]) || 0;
+        var live = parseInt(reserved[sessionKey(w, dateKey)], 10) || 0;
+        return Math.max(manual, live);
+    }
 
     /* Workshop display fields: French variants when present and lang=fr */
     function wName(w) { return (FR && w.name_fr) || w.name; }
@@ -265,9 +280,10 @@
             var minSpots = CV_BOOKING.minSpots || 3;
             var dateKey = iso(selected);
             sess.forEach(function (w, i) {
-                var booked = (w.booked && w.booked[dateKey]) || 0;
+                var booked = bookedCount(w, dateKey);
                 var left = Math.max(0, maxSpots - booked);
                 var isFull = left === 0;
+                var isConfirmed = !isFull && booked >= minSpots;
                 var isClosed = !isFull && !isBookable(selected, w);
                 var spotsCls = "sess__spots";
                 var spotsLabel;
@@ -277,11 +293,14 @@
                 } else if (isClosed) {
                     spotsCls += " sess__spots--full";
                     spotsLabel = FR ? "Réservations closes" : "Booking closed";
-                } else if (booked > 0) {
-                    if (left <= 2) { spotsCls += " sess__spots--low"; }
+                } else if (isConfirmed) {
+                    spotsCls += " sess__spots--ok";
                     spotsLabel = FR
-                        ? (booked + " place" + (booked > 1 ? "s" : "") + " réservée" + (booked > 1 ? "s" : "") + " sur " + maxSpots + " · " + left + " restante" + (left > 1 ? "s" : ""))
-                        : (booked + " of " + maxSpots + " spots booked · " + left + " left");
+                        ? ("Session confirmée ✓ · " + left + " place" + (left > 1 ? "s" : "") + " restante" + (left > 1 ? "s" : ""))
+                        : ("Confirmed ✓ · " + left + " place" + (left > 1 ? "s" : "") + " left");
+                } else if (booked === minSpots - 1) {
+                    spotsCls += " sess__spots--low";
+                    spotsLabel = FR ? "Plus qu&rsquo;une personne pour confirmer" : "1 more person needed to confirm";
                 } else {
                     spotsLabel = FR
                         ? ("Groupes de " + minSpots + " à " + maxSpots + " personnes")
@@ -318,9 +337,11 @@
                 } else {
                     html += '<a class="btn sess__book" target="_blank" rel="noopener" href="' + formLink(w, dateKey) + '">' +
                         (FR ? "Réserver ma place · rien à payer maintenant" : "Reserve my spot · no payment now") + "</a>";
-                    html += '<p class="sess__note">' + (FR
+                    html += '<p class="sess__note">' + (isConfirmed ? (FR
+                        ? ("Cette session est confirmée&nbsp;: après votre réservation, nous vous envoyons tout de suite un lien de paiement Stripe sécurisé, à régler sous 24&nbsp;heures. Les réservations ferment " + cutoffH + "&nbsp;heures avant le début. Les prix incluent toutes les taxes applicables. En réservant, vous acceptez nos <a class=\"text-link\" href=\"terms.html\">conditions et modalités de réservation</a>.")
+                        : ("This session is confirmed: after reserving, we email you a secure Stripe payment link right away, to be paid within 24&nbsp;hours. Reservations close " + cutoffH + "&nbsp;hours before the start. Prices include all applicable taxes. By reserving, you accept our <a class=\"text-link\" href=\"terms.html\">Terms &amp; Booking Conditions</a>.")) : (FR
                         ? ("Réservation gratuite&nbsp;: vous ne payez qu&rsquo;une fois le groupe confirmé. Une session a lieu à partir de " + minSpots + " participants. Dès que la " + minSpots + "<sup>e</sup> personne réserve, nous envoyons à chacun un lien de paiement Stripe sécurisé, à régler sous 24&nbsp;heures. Les réservations ferment " + cutoffH + "&nbsp;heures avant le début. Les prix incluent toutes les taxes applicables. En réservant, vous acceptez nos <a class=\"text-link\" href=\"terms.html\">conditions et modalités de réservation</a>.")
-                        : ("Free reservation: you only pay once the group is confirmed. A session goes ahead with a minimum of " + minSpots + " participants. As soon as the " + minSpots + "rd person reserves, we email everyone a secure Stripe payment link, to be paid within 24&nbsp;hours. Reservations close " + cutoffH + "&nbsp;hours before the start. Prices include all applicable taxes. By reserving, you accept our <a class=\"text-link\" href=\"terms.html\">Terms &amp; Booking Conditions</a>.")) + "</p>";
+                        : ("Free reservation: you only pay once the group is confirmed. A session goes ahead with a minimum of " + minSpots + " participants. As soon as the " + minSpots + "rd person reserves, we email everyone a secure Stripe payment link, to be paid within 24&nbsp;hours. Reservations close " + cutoffH + "&nbsp;hours before the start. Prices include all applicable taxes. By reserving, you accept our <a class=\"text-link\" href=\"terms.html\">Terms &amp; Booking Conditions</a>."))) + "</p>";
                 }
                 html += "</div></article>";
             });
@@ -353,4 +374,17 @@
     if (selected) { view = new Date(selected.getFullYear(), selected.getMonth(), 1); }
     renderCalendar();
     renderPanel();
+
+    /* Load the live reservation status, then refresh the open day */
+    if (window.fetch) {
+        fetch("/data/session-status.json?v=" + Math.floor(Date.now() / 60000), { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (j) {
+                if (j && j.sessions && typeof j.sessions === "object") {
+                    reserved = j.sessions;
+                    renderPanel();
+                }
+            })
+            .catch(function () { /* no status: the calendar works as before */ });
+    }
 })();
